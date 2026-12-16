@@ -67,7 +67,7 @@
 | # | 功能 | 优先级 | 依赖 | 现状 / 说明 | 实现提示 |
 |---|---|---|---|---|---|
 | 31 ✅ | 中文点阵字库 | 中 | font,berryfs | 已实现：67 字 12x12 点阵（tools/gen_cjkfont.py 从 simhei 生成），bui_text 和 Canvas 文本路径 UTF-8 解码。hanzi 命令显示。 | cjkfont.c + bui.c；cjk_smoke.py。 |
-| 32 ⚠️ | 中文输入法 | 中 | graphics,shell | 部分实现：pinyin 表 300+ 音节→汉字，键盘 ISR 捕获拼音、空格上屏 UTF-8（ime 命令开关）。**候选字 UI 未做**（无候选框，直接上屏最佳匹配）。 | ime.c + SYS_IME=35；cjk_smoke.py。 |
+| 32 ✅ | 中文输入法 | 中 | graphics,shell | pinyin 表 300+ 音节 + 高频拼音多候选（约 130 条候选串）；键盘 ISR 捕获拼音、数字 1-9 选候选、空格上屏选中字；桌面底部画 2.5D 候选框（拼音+编号候选+高亮）。ime 命令开关。无组词/智能联想。 | ime.c/h + keyboard.c + desktop.c + SYS_IME=35；cjk_smoke.py + ime_cand_smoke.py。 |
 | 33 ✅ | 图片查看器 | 中 | png,desktop | 已实现：view [0..3] 解码磁盘 BWPX 槽 PNG + 最近邻缩放 blit 到 Canvas。配合 shot 形成截图→查看闭环。**翻页=换槽，非目录浏览**。 | SYS_VIEW=36；view_smoke.py。 |
 | 34 ✅ | 壁纸幻灯片 | 中 | png,desktop | 已实现：`pane slide <秒>`，4 个 BWPX 槽（每槽 512 扇区=256KB）轮播，slot 1-3 为三张新壁纸。slot 0 原壁纸解码失败时 fallback 纯色。 | png_load_disk_slot + build.ps1 调 install_slideshow.py；烟测 slide_smoke.py。 |
 | 35 ✅ | 终端透明背景 | 中 | framebuffer | 已实现：pane talpha <n> 调终端客户区透明度，alpha blend 显示壁纸。默认 255 实心。 | DESK_CTL_TALPHA=13；fx_smoke.py。 |
@@ -243,3 +243,11 @@
 - **for 循环**：`for VAR START END <cmd...>`，body 里用 `#VAR#` 占位符循环替换为当前值。坑：shell 在 tokenize 前就展开 `$NAME`，所以 `$VAR` 会被外层提前吃掉——改用 `#VAR#`，由 cmd_for 内部 `for_subst()` 替换。范围限 0..100 步，g_flow_depth 限嵌套 4 层。
 - **命令解析修复**：`find_cmd()` 原来纯最小唯一前缀匹配，`for`/`unless` 会和 features/file/find/fsck/fg、uproot/update/unset 等冲突导致 ambiguous。改为**完整命令名精确匹配优先**，唯一短前缀仍可用（bas/roo 不受影响）。这也根治了历史上 edition/setup 那类前缀冲突。
 - **烟测**：`tools/flow2_smoke.py`（6 项：for 三次迭代/ifexists then+else/unless body+else/无 panic）PASS；cli/flow/io/history/glob/jobs/amp/v10full 全部回归 PASS。QEMU 打不出 `#`，用隐藏自测命令 `flowtest2` 走 C 内 exec_line。
+
+## #32 中文输入法候选框（2026-12-16）
+
+- **多候选表**：ime.c 加 `cand_table[]`（约 130 个高频拼音，每个 2-9 个同音字，UTF-8 3 字节/字）；首个候选与原单字表一致，保持原行为。`ime_cand_count/ime_cand_at/ime_cand_glyph/ime_select/ime_selected` 新 API；`ime_match()` 改为返回选中候选码点。
+- **键盘 ISR**：IME active 时数字 1-9 (`sc 0x02..0x0A`) 选候选，空格(sc 0x39)提交选中字，Esc 取消、退格删拼音字母。回车不参与 IME（会落到 shell 提交空行）——提交必须用空格。
+- **候选框 UI**：desktop.c 主循环（非 ISR）在屏幕底部画 2.5D 卡片：拼音行 + "1是 2时 3事..." 编号候选，选中项高亮。宽度随候选数伸缩。纯 CPU，安全。
+- **坑**：① `ime_cand_at` 返回指向候选串中某字的指针，直接喂 `bui_text` 会画出该字起到串尾的所有字导致重叠——加 `ime_cand_glyph()` 拷贝单字+`\0` 修复；② 字库从 366→772 字（候选汉字多），必须重跑 gen_cjkfont.py；③ 烟测提交用空格不是回车。
+- **烟测**：`tools/ime_cand_smoke.py`（4 项：IME 开启/候选框渲染/数字2选中第二候选"时"/无 panic）PASS；cjk/cli/shell/ss/lock/desktop/flow2 全过。snake_smoke 全套连跑偶发 FAIL、单跑 PASS（已知 flaky，非回退）。

@@ -194,6 +194,14 @@ static void kbd_handle_scan(uint8_t sc){
         if (sc == 0x0E){                            /* backspace trims pinyin */
             extern void ime_backspace(void); ime_backspace(); return;
         }
+        /* #32: digits 1..9 pick a candidate when homophones exist. */
+        if (sc >= 0x02 && sc <= 0x0A){
+            extern void ime_select(int);
+            extern int ime_cand_count(void);
+            int n = ime_cand_count();
+            if (n > 1) ime_select(sc - 0x02);       /* 1 -> index 0 */
+            return;
+        }
         { char c = map_char(sc);
           if (ime_key(c)) return; }
     }

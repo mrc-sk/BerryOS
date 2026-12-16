@@ -59,25 +59,148 @@ static const struct py table[] = {
     {"zhuan",0x8F6C}, {"zhun",0x51C6}, {"zi",0x5B57}, {"zong",0x603B},
     {"zu",0x7EC4}, {"zui",0x6700}, {"zuo",0x4F5C}
 };
-static int s_active, s_len;
+/* #32 candidates: high-frequency syllables with several homophones.  Each
+ * string is UTF-8 CJK (3 bytes per glyph); the first glyph is the default,
+ * matching the old single-choice table so existing behaviour is preserved. */
+struct pyc { const char* s; const char* cands; };
+static const struct pyc cand_table[] = {
+    {"a",    "啊阿"},        {"ba",   "吧把爸八巴拔"},
+    {"bu",   "不部步布补簿"},{"cai",  "才菜采彩猜"},
+    {"da",   "大打达答搭"},  {"de",   "的得德地"},
+    {"dian", "电点店典垫"},  {"dong", "动东懂冬洞"},
+    {"dui",  "对队兑"},      {"er",   "而二耳儿"},
+    {"fa",   "发法罚乏"},    {"fang", "方房防访纺"},
+    {"fei",  "飞非费肥"},    {"feng", "风封疯丰逢"},
+    {"ge",   "个各歌哥格革"},{"guo",  "国过果锅裹"},
+    {"hai",  "还海孩害骇"},  {"hao",  "好号豪毫耗"},
+    {"he",   "和河何合盒贺"},{"hen",  "很狠恨痕"},
+    {"hong", "红宏洪虹"},    {"hu",   "户虎湖胡护互"},
+    {"hua",  "话花华画化划"},{"hui",  "会回汇慧灰挥"},
+    {"ji",   "机几计记及集急"},{"jia", "家加价假甲架"},
+    {"jian", "见件建键简健"},{"jie",  "接结解界节街"},
+    {"jin",  "进近金今紧仅"},{"jing", "经京精静境竞"},
+    {"ju",   "据句局聚举"},  {"kai",  "开凯慨"},
+    {"kan",  "看刊砍堪"},    {"ke",   "可科克课客刻"},
+    {"kong", "空控孔恐"},    {"lai",  "来莱赖"},
+    {"lan",  "蓝兰拦栏篮"},  {"li",   "理力立利历李里"},
+    {"lian", "连练脸联恋"},  {"ling", "令零灵领另"},
+    {"liu",  "流六留柳"},    {"ma",   "吗马码妈麻"},
+    {"mei",  "美没每妹媒"},  {"men",  "们门闷"},
+    {"ming", "名明命鸣"},    {"mo",   "模末莫默磨"},
+    {"mu",   "目木母墓幕"},  {"na",   "那拿哪纳"},
+    {"nan",  "南难男楠"},    {"ni",   "你尼泥呢拟"},
+    {"nian", "年念碾"},      {"nong", "农浓弄"},
+    {"pai",  "排牌派拍"},    {"ping", "平评苹凭瓶"},
+    {"qi",   "起其气器七期骑"},{"qian","前钱千签浅"},
+    {"qing", "请清情青轻晴"},{"qu",   "取去区曲趣"},
+    {"quan", "全权泉圈犬"},  {"ran",  "然燃染"},
+    {"re",   "热惹"},        {"ren",  "人任认忍刃"},
+    {"ri",   "日"},          {"san",  "三散伞"},
+    {"shan", "山闪善删"},    {"shang","上尚商伤"},
+    {"she",  "设社射舍舌"},  {"shen", "深身审神甚"},
+    {"shi",  "是时事使式十石识师"},{"shou","手持收首受"},
+    {"shui", "水谁税睡"},    {"tian", "天田添填甜"},
+    {"ting", "听停庭厅挺"},  {"tong", "通同童铜统"},
+    {"wan",  "完万晚玩碗"},  {"wang", "网往王望忘"},
+    {"wei",  "为位未维伟卫"},{"wen",  "问文闻稳温"},
+    {"wo",   "我握窝卧"},    {"wu",   "五无午务物雾"},
+    {"xi",   "系西希洗喜细"},{"xia",  "下夏吓厦"},
+    {"xian", "现线先显险县"},{"xiang","想向象相项响"},
+    {"xiao", "小笑效校消"},  {"xie",  "谢写些鞋协"},
+    {"xin",  "新心信辛欣"},  {"xing", "行性星型兴醒"},
+    {"xiong","兄熊胸雄"},    {"xiu",  "修秀休"},
+    {"xue",  "学雪血穴"},    {"yan",  "眼言严研究颜"},
+    {"yang", "样阳杨洋氧"},  {"yao",  "要药腰摇邀"},
+    {"ye",   "也业夜叶野"},  {"yi",   "一以已意义医衣移"},
+    {"yin",  "因音银饮引隐"},{"ying", "应英影营硬赢"},
+    {"yong", "用永勇泳涌"},  {"you",  "有又右油游友"},
+    {"yu",   "于与语雨玉鱼"},{"yuan", "元原圆远院员"},
+    {"yun",  "云运允孕"},    {"zai",  "在再载灾"},
+    {"zan",  "咱赞暂"},      {"zao",  "早造糟澡"},
+    {"zhe",  "这者着折浙"},  {"zhen", "真镇诊阵珍"},
+    {"zheng","正整政证争征"},{"zhi",  "制之知直只支值指"},
+    {"zhong","中种重众忠终"},{"zhou", "周州舟粥"},
+    {"zhu",  "住主注助著珠"},{"zi",   "子字自资紫"},
+    {"zong", "总宗纵综"},    {"zuo",  "做作左座坐"}
+};
+
+static int s_active, s_len, s_pick;
 static char s_buf[IME_MAX + 1];
+unsigned int ime_match(void);
+
+/* Look up the candidate string for a pinyin (exact match). */
+static const char* cand_find(const char* py){
+    unsigned int i;
+    for (i = 0; i < sizeof(cand_table)/sizeof(cand_table[0]); i++){
+        const char* a = cand_table[i].s, *b = py;
+        while (*a && *a == *b){ a++; b++; }
+        if (!*a && !*b) return cand_table[i].cands;
+    }
+    return 0;
+}
+/* Number of UTF-8 glyphs in a candidate string (CJK = 3 bytes each here). */
+static int cand_count(const char* s){
+    int n = 0;
+    while (*s){ n++; s += 3; }   /* all candidates are 3-byte CJK */
+    return n;
+}
+/* Pointer to the idx-th candidate glyph (3 UTF-8 bytes). */
+const char* ime_cand_at(const char* py, int idx){
+    const char* s = cand_find(py);
+    if (!s) return 0;
+    if (idx < 0) idx = 0;
+    while (idx-- > 0 && *s) s += 3;
+    return *s ? s : 0;
+}
+/* Copy exactly one 3-byte CJK glyph (NUL-terminated) so bui_text renders one
+ * character, not the rest of the candidate string. */
+int ime_cand_glyph(const char* py, int idx, char* buf){
+    const char* s = ime_cand_at(py, idx);
+    if (!s) return 0;
+    buf[0]=s[0]; buf[1]=s[1]; buf[2]=s[2]; buf[3]=0;
+    return 1;
+}
+int ime_cand_count(void){
+    const char* s = cand_find(s_buf);
+    if (s) return cand_count(s);
+    return ime_match() ? 1 : 0;
+}
+void ime_select(int idx){
+    int n = ime_cand_count();
+    if (idx < 0) idx = 0;
+    if (idx >= n) idx = n - 1;
+    s_pick = idx < 0 ? 0 : idx;
+}
+int ime_selected(void){ return s_pick; }
 
 int  ime_active(void){ return s_active; }
-void ime_set(int on){ s_active = on ? 1 : 0; s_len = 0; s_buf[0] = 0; }
+void ime_set(int on){ s_active = on ? 1 : 0; s_len = 0; s_pick = 0; s_buf[0] = 0; }
 int  ime_len(void){ return s_len; }
 const char* ime_pinyin(void){ return s_buf; }
-void ime_cancel(void){ s_len = 0; s_buf[0] = 0; }
-void ime_backspace(void){ if (s_len > 0) s_buf[--s_len] = 0; }
+void ime_cancel(void){ s_len = 0; s_pick = 0; s_buf[0] = 0; }
+void ime_backspace(void){ if (s_len > 0){ s_buf[--s_len] = 0; s_pick = 0; } }
 int  ime_key(char c){
     if (!s_active) return 0;
     if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
     if (c < 'a' || c > 'z' || s_len >= IME_MAX) return 0;
     s_buf[s_len++] = c; s_buf[s_len] = 0;
+    s_pick = 0;
     return 1;
+}
+static unsigned int utf8_cp(const char* s){
+    unsigned int cp = (unsigned char)s[0] & 0x0F;
+    cp = (cp << 6) | ((unsigned char)s[1] & 0x3F);
+    cp = (cp << 6) | ((unsigned char)s[2] & 0x3F);
+    return cp;
 }
 unsigned int ime_match(void){
     unsigned int i;
+    const char* c;
     if (!s_len) return 0;
+    /* Candidate table wins when present: return the selected glyph. */
+    c = ime_cand_at(s_buf, s_pick);
+    if (c) return utf8_cp(c);
+    /* Fallback to the original single-choice table. */
     for (i = 0; i < sizeof(table)/sizeof(table[0]); i++){
         const char* a = table[i].s, *b = s_buf;
         while (*a && *a == *b){ a++; b++; }

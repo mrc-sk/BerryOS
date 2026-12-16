@@ -27,6 +27,7 @@ def main():
                                                        "selftest.txt", "bp.sysinfo2",
                                                        "s9", "p9", "ioout.txt",
                                                        ".pipe.buf", "gtest.txt",
+                                                       "bp.smoke",
                                                        # Installer state: a clean
                                                        # disk must boot into the
                                                        # un-installed wizard.

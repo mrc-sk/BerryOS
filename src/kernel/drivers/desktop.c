@@ -18,6 +18,7 @@
 #include "png.h"
 #include "bde.h"
 #include "desktop.h"
+#include "ime.h"              /* #32: pinyin candidate strip */
 
 /* The wallpaper now lives on the DISK (LBA 16384, BWPX header), not in a
  * 4096-byte BerryFS file and not embedded in the kernel.  See png_load_disk(). */
@@ -1072,6 +1073,46 @@ static void update_overlay_draw(void){
     bui_text_c(x + 470, y + 352, 0xFFFFFF, "立即重启", 2);
     bui_card(x + 570, y + 340, 130, 44, 8, 0x3A4A62, 0x28364A);
     bui_text_c(x + 635, y + 352, 0xD0DAE8, "稍后重启", 2);
+}
+
+/* #32: pinyin candidate strip at the bottom of the screen (above the taskbar).
+ * Drawn from the desktop main loop, never from the keyboard ISR.  The strip is
+ * fully repainted each frame while the IME has a partial pinyin, so no stale
+ * glyphs accumulate.  Digits 1..9 select, Space commits, Esc cancels. */
+static void ime_overlay_draw(void){
+    int w = scr_w(), bar_y = scr_h() - TASKBAR_H;
+    int n, i, sel, x, cw;
+    const char* py;
+    char label[8];
+    if (!ime_active() || ime_len() <= 0) return;
+    n = ime_cand_count();
+    sel = ime_selected();
+    py = ime_pinyin();
+    if (n <= 0) n = 1;
+    if (sel >= n) sel = n - 1;
+    if (n > 9) n = 9;
+    /* card width scales with candidate count, capped to the screen */
+    cw = 40 + n * 36;
+    if (cw > w - 40) cw = w - 40;
+    if (cw < 240) cw = 240;
+    x = (w - cw) / 2;
+    bui_card(x, bar_y - 66, cw, 58, 8, 0x1C2C44, 0x0E1726);
+    bui_fill(x + 8, bar_y - 12, cw - 16, 2, 0x2F6E5A);
+    /* line 1: the pinyin being typed */
+    bui_text(x + 14, bar_y - 60, 0x9BD770, py, 1);
+    /* line 2: number + glyph, selected highlighted */
+    {
+        int cx = x + 14;
+        for (i = 0; i < n; i++){
+            char g[4];
+            uint32_t col = (i == sel) ? 0xFFE08A : 0xC8D6E8;
+            if (i == sel) bui_fill(cx - 2, bar_y - 38, 32, 18, 0x2F4A6E);
+            label[0] = (char)('1' + i); label[1] = 0;
+            bui_text(cx, bar_y - 36, 0x7FA8D8, label, 1);
+            if (ime_cand_glyph(py, i, g)) bui_text(cx + 11, bar_y - 36, col, g, 1);
+            cx += 36;
+        }
+    }
 }
 
 /* #1.0: vertical gradient background for the pure installer screen. */
@@ -2799,6 +2840,7 @@ void desktop_task(void* arg){
         }
         if (g_menu_on && !g_ss_on) ctx_menu_draw();   /* #06: always on top */
         if (g_upd_active && !g_ss_on) update_overlay_draw();  /* #1.0 BUPZ: modal, topmost */
+        if (!g_upd_active && !g_ss_on) ime_overlay_draw();   /* #32: pinyin candidates */
 
         hlt();
     }
