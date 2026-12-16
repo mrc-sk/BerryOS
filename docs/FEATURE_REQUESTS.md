@@ -220,3 +220,12 @@
 - **顺带修复**：完成页与选择页的按钮坐标重叠，原来装完后再点会重复触发安装；phase 1 现在只响应重启按钮，吞掉其余点击。
 - **布局压缩**：分区表行距 30→24、进度步行距 34→30，在 SU_H 内腾出 44px 按钮区；状态文字改为引导文案。诊断日志加 `[SETUP] progress complete, reboot ready=<0|1>` 和 `[SETUP] Reboot clicked`。
 - **烟测**：`tools/reboot_button_smoke.py`（5 项：窗口打开/安装提交/进度完成/按钮触发/机器真复位——检测第二次内核启动横幅）PASS；setup_click/v10full/install/desktop/lock 关键回归全 PASS。
+
+## 1.0 BUPZ 更新 + 2.5D 界面（2026-12-16）
+
+- **BUPZ 格式**：`.bup` 明文文本升级为 `.bupz` 二进制包——`BUPZ` 魔数 + 版本 + 地区 + 条目数 + 头 CRC32 + N 个文件条目(name[16]/size/crc32/data)。manifest / notes.txt / syscfg / feature.lst / changelog 由系统自识别，用户看到的是乱码；手改任一字节 CRC 即失败，`update install` 拒绝。CRC 覆盖 offset 12..end（不含 CRC 字段自身，避免鸡生蛋）。
+- **更新流程**：`update check|get|install|source|reboot|later|rollback`。install 校验通过后写 `reboot.pending`（含更新内容）和 updates.cat，打印"本次更新内容"。地区源：默认中国(cn.berryos.update)，`update source cn|intl` 切换。
+- **2.5D（二渲三）UI**：bui.c 新增 `bui_mix / bui_gradient_v / bui_roundrect / bui_card`（纯 CPU 按行 fill + 圆角内缩查表 + 顶部高光/底部暗边/内边缘），不依赖 GPU。桌面主循环每帧轮询 `reboot.pending`，出现即弹**模态更新对话框**：暗渐变遮罩 + 半3D 卡片 + 更新内容 + 15 秒倒计时进度条 + "立即重启/稍后重启"按钮（UPD_COUNTDOWN=1500 ticks 可改）。点稍后删 pending 关窗；点立即或倒计时到 0 走 KBC 复位。
+- **烟测**：`tools/bupz_smoke.py`（9 项：源/列表/下载/CRC 校验/更新内容/pending/篡改拒绝/重启控制）、`tools/update_ui_smoke.py`（4 项：弹窗检测/无 panic/2.5D 卡片像素/稍后点击）全 PASS；amp/v10full/setup_click/install/io/lock/desktop/vmx_check 全过。
+- **VMware**：日常 VMX 补 `svga.vramSize=134217728` + `svga.autodetect=FALSE`（避免 SVGA 自动协商给小 framebuffer 导致高分辨率黑屏/花屏），两个 VMX 都加 autodetect；vmx_check 7 项 PASS。
+- **仓库**：初始化本地 git（官方 Git for Windows，core.autocrlf=false），首次提交 c2a30fc；`tools/sync_repos.py` 提供 --setup-github <URL> / --setup-bare <DIR> / --commit 双仓同步。GitHub 远程地址待开发者提供。
