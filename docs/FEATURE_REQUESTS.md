@@ -229,3 +229,10 @@
 - **烟测**：`tools/bupz_smoke.py`（9 项：源/列表/下载/CRC 校验/更新内容/pending/篡改拒绝/重启控制）、`tools/update_ui_smoke.py`（4 项：弹窗检测/无 panic/2.5D 卡片像素/稍后点击）全 PASS；amp/v10full/setup_click/install/io/lock/desktop/vmx_check 全过。
 - **VMware**：日常 VMX 补 `svga.vramSize=134217728` + `svga.autodetect=FALSE`（避免 SVGA 自动协商给小 framebuffer 导致高分辨率黑屏/花屏），两个 VMX 都加 autodetect；vmx_check 7 项 PASS。
 - **仓库**：初始化本地 git（官方 Git for Windows，core.autocrlf=false），首次提交 c2a30fc；`tools/sync_repos.py` 提供 --setup-github <URL> / --setup-bare <DIR> / --commit 双仓同步。GitHub 远程地址待开发者提供。
+
+## Gitee 双仓同步（2026-12-16）
+
+- **远端**：`Berrywing/BerryOS`（公开，Gitee）。只读用 SSH DeployKey（`~/.ssh/id_ed25519`，pull/fetch only），写用 Gitee 私人令牌（32 位 hex，经 `GITEE_TOKEN` 环境变量注入，不入库、不硬编码）。
+- **历史分叉**：远端 main 是 0.0.2 早期版（94 文件，commit 19faac6），本地是从零 init 的 1.0 完整版（189 文件），两者无共同祖先。为避免覆盖正式历史，1.0 推到新分支 **`v1.0-local`**（commit cb80754），main 保持原样。后续可在 Gitee 上发 PR 合并。
+- **三个 remote**：`gitee`（HTTPS 写）、`gitee-ro`（SSH 只读）、`mirror`（本地 bare `../BerryOS-mirror.git`）。
+- **工具**：`tools/sync_repos.py`（--setup / --commit "msg" / --branch <name>），用官方 Git for Windows，凭证只从 env 读，push URL 一次性注入 token。
