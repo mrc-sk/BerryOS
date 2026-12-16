@@ -45,7 +45,7 @@
 | 16 ⚠️ | 命令历史（替代实现） | 中 | shell | 已实现 `history` 列出 + `!N` 重放。**↑/↓ 箭头未做**：QEMU `sendkey up` 的 E0 扩展码回显不稳定，内核行编辑改动风险高，故改用稳定的 shell 方案。 | exec_line 记录原始行；烟测 history_smoke.py。 |
 | 17 ✅ | 后台任务 jobs | 中 | scheduler | 已实现 bg <命令> / jobs / fg <pid>（fork+exit），**行尾 `&` 语法已补齐**（fork 子进程执行 + job_add 登记，jobs/fg 可见；终端归属仍未做，输出共享控制台）。 | sys_fork/sys_tasks/sys_wait；exec_line 拆 run_line；烟测 jobs_smoke.py + amp_smoke.py。 |
 | 18 ✅ | 环境变量 $VAR | 中 | shell | 已实现 set/unset + $NAME 展开（**内存态，重启丢失**）。 | exec_line 在 tokenize 前 expand_vars；烟测 cli_smoke.py。 |
-| 19 ⚠️ | 脚本控制流（简化） | 中 | shell | 已实现 repeat N &lt;cmd&gt; / ifexists &lt;f&gt; &lt;cmd&gt;。**if/else/for/while 块语法未做**。 | 复用 exec_line；烟测 flow_smoke.py。 |
+| 19 ✅ | 脚本控制流 | 中 | shell | 已实现 repeat N / ifexists / **unless**（反向）+ **else 分支**（独立 token 拆分）+ **for VAR A B** 数值循环（body 用 `#VAR#` 占位符，循环内替换）。find_cmd 改为完整名优先于前缀，解决 for/unless 与 f/u 开头命令冲突。多行 while/块语法未做。 | 复用 exec_line；烟测 flow_smoke.py + flow2_smoke.py。 |
 | 20 ✅ | 命令别名 alias | 中 | shell | 已实现 alias/unalias，**持久化到 BerryFS `aliases.txt`，重启恢复**。 | exec_line 查 g_aliases 替换 argv[0]；alias_load/save；烟测 alias_smoke.py + alias_persist_smoke.py。 |
 | 21 ✅ | 全局快捷键绑定 | 中 | keyboard,shell | 已实现 bind/unbind Ctrl+字母 → 注入 shell 命令。**内存态，重启丢失**。 | keyboard_bind + SYS_KEYBIND=25；烟测 bind_smoke.py。 |
 
@@ -236,3 +236,10 @@
 - **历史处理**：远端 main 原是 0.0.2 早期版（94 文件，commit 19faac6），与本地 1.0（189 文件）无共同祖先。按开发者决定，**旧 main 已清空，本地 1.0 强推覆盖 main**（现 main = 本地最新）。旧历史在本地留 tag `gitee-main-old`（19faac6）可回退；临时分支 v1.0-local 已删。
 - **三个 remote**：`gitee`（HTTPS 写）、`gitee-ro`（SSH 只读）、`mirror`（本地 bare `../BerryOS-mirror.git`）。
 - **工具**：`tools/sync_repos.py`（--setup / --commit "msg" / --branch <name>），用官方 Git for Windows，凭证只从 env 读，push URL 一次性注入 token。
+
+## #19 控制流补齐：else / unless / for（2026-12-16）
+
+- **else 分支**：`ifexists <f> <cmd...> else <cmd...>`、`unless <f> <cmd...> else <cmd...>`。`split_else()` 在 body 里找独立 `else` token（前后空格）拆成两段，条件假时跑 else 段。`unless` 是 ifexists 的反向。
+- **for 循环**：`for VAR START END <cmd...>`，body 里用 `#VAR#` 占位符循环替换为当前值。坑：shell 在 tokenize 前就展开 `$NAME`，所以 `$VAR` 会被外层提前吃掉——改用 `#VAR#`，由 cmd_for 内部 `for_subst()` 替换。范围限 0..100 步，g_flow_depth 限嵌套 4 层。
+- **命令解析修复**：`find_cmd()` 原来纯最小唯一前缀匹配，`for`/`unless` 会和 features/file/find/fsck/fg、uproot/update/unset 等冲突导致 ambiguous。改为**完整命令名精确匹配优先**，唯一短前缀仍可用（bas/roo 不受影响）。这也根治了历史上 edition/setup 那类前缀冲突。
+- **烟测**：`tools/flow2_smoke.py`（6 项：for 三次迭代/ifexists then+else/unless body+else/无 panic）PASS；cli/flow/io/history/glob/jobs/amp/v10full 全部回归 PASS。QEMU 打不出 `#`，用隐藏自测命令 `flowtest2` 走 C 内 exec_line。

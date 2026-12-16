@@ -118,6 +118,7 @@ static void hist_push(const char* line);
 static const char* var_get(const char* name);
 static void expand_vars(char* line, int cap);
 static void alias_copy(char* dst, const char* src, int cap);
+static void alias_copy(char* dst, const char* src, int cap);
 
 /* Package names harvested off BerryFS (files named "bp.<name>"). */
 struct pkglist { char names[24][PKG_NAME + 1]; int n; };
@@ -1765,9 +1766,12 @@ static void cmd_bang(char* argv[], int argc);
 static void cmd_pipetest(char* argv[], int argc);
 static void cmd_redirtest(char* argv[], int argc);
 static void cmd_amptest(char* argv[], int argc);
+static void cmd_flowtest2(char* argv[], int argc);
 static void cmd_edit(char* argv[], int argc);
 static void cmd_repeat(char* argv[], int argc);
 static void cmd_ifexists(char* argv[], int argc);
+static void cmd_unless(char* argv[], int argc);
+static void cmd_for(char* argv[], int argc);
 static void cmd_theme(char* argv[], int argc);
 static void cmd_strace(char* argv[], int argc);
 static void cmd_fsck(char* argv[], int argc);
@@ -1851,9 +1855,12 @@ static const struct cmd CMDS[] = {
     { "pipetest", cmd_pipetest, "", 1 },
     { "redirtest",cmd_redirtest, "", 1 },
     { "amptest",  cmd_amptest,  "", 1 },
+    { "flowtest2", cmd_flowtest2, "", 1 },
     { "edit",    cmd_edit,     "edit <file>           edit a BerryFS text file", 0 },
     { "repeat",  cmd_repeat,   "repeat <n> <cmd...>   run a command n times", 0 },
-    { "ifexists",cmd_ifexists, "ifexists <f> <cmd...> run cmd only if file exists", 0 },
+    { "ifexists",cmd_ifexists, "ifexists <f> <cmd...> [else <cmd...>]", 0 },
+    { "unless",  cmd_unless,   "unless <f> <cmd...> [else <cmd...>]", 0 },
+    { "for",     cmd_for,      "for VAR START END <cmd...>  numeric loop (#VAR# in body)", 0 },
     { "theme",   cmd_theme,    "theme show|save <f>|load <f>  export/import theme", 0 },
     { "strace",  cmd_strace,   "strace on|off|show    trace system calls", 0 },
     { "fsck",    cmd_fsck,     "fsck                  check BerryFS consistency", 0 },
@@ -2060,6 +2067,12 @@ static const struct cmd* find_cmd(const char* s, int* ambig){
     int hits = 0, i;
     const struct cmd* found = 0;
     *ambig = 0;
+    /* Exact name always wins over prefix matches: commands like `for` and
+     * `unless` share their first letter with several others, but typing the
+     * full name is unambiguous.  Unique short prefixes still work. */
+    for (i = 0; i < NCMDS; i++){
+        if (ieq(s, CMDS[i].name)){ *ambig = 0; return &CMDS[i]; }
+    }
     for (i = 0; i < NCMDS; i++){
         if (is_pref(s, CMDS[i].name)){ hits++; found = &CMDS[i]; }
     }
@@ -2331,6 +2344,18 @@ static const char* var_get(const char* name){
     for (i = 0; i < g_nvar; i++) if (ieq(g_vars[i].name, name)) return g_vars[i].value;
     return 0;
 }
+/* Silent setter (no transcript output) -- shared by cmd_set and the `for` loop. */
+static int var_set_quiet(const char* name, const char* value){
+    int i;
+    for (i = 0; i < g_nvar; i++) if (ieq(g_vars[i].name, name)) break;
+    if (i == g_nvar){
+        if (g_nvar >= VAR_MAX) return 0;
+        i = g_nvar++;
+    }
+    alias_copy(g_vars[i].name, name, sizeof(g_vars[i].name));
+    alias_copy(g_vars[i].value, value, sizeof(g_vars[i].value));
+    return 1;
+}
 
 /* In-place $NAME expansion.  Unknown variables expand to an empty string.
  * A '$' not followed by a name letter is kept literally. */
@@ -2373,14 +2398,8 @@ static void cmd_set(char* argv[], int argc){
         return;
     }
     if (argc < 3){ out("usage: set <name> <value>\r\n"); return; }
-    for (i = 0; i < g_nvar; i++) if (ieq(g_vars[i].name, argv[1])) break;
-    if (i == g_nvar){
-        if (g_nvar >= VAR_MAX){ out("set: table full\r\n"); return; }
-        i = g_nvar++;
-    }
-    alias_copy(g_vars[i].name, argv[1], sizeof(g_vars[i].name));
-    alias_copy(g_vars[i].value, argv[2], sizeof(g_vars[i].value));
-    out("set "); out(g_vars[i].name); out(crlf);
+    if (!var_set_quiet(argv[1], argv[2])){ out("set: table full\r\n"); return; }
+    out("set "); out(argv[1]); out(crlf);
 }
 
 static void cmd_unset(char* argv[], int argc){
@@ -2447,6 +2466,21 @@ static void cmd_amptest(char* argv[], int argc){
     (void)argv; (void)argc;
     out("[amptest] say AMP_WORKED &\r\n");
     exec_line("say AMP_WORKED &");
+}
+/* hidden self-test: #19 block control flow.  '#' and '$' are awkward to type
+ * through QEMU, so the exact lines a user would type run from C. */
+static void cmd_flowtest2(char* argv[], int argc){
+    (void)argv; (void)argc;
+    out("[flowtest2] for i 1 3 say f-#i#\r\n");
+    exec_line("for i 1 3 say f-#i#");
+    out("[flowtest2] ifexists hello.bppg say yes else say no\r\n");
+    exec_line("ifexists hello.bppg say yes else say no");
+    out("[flowtest2] ifexists nope.txt say yes else say no\r\n");
+    exec_line("ifexists nope.txt say yes else say no");
+    out("[flowtest2] unless nope.txt say absent else say present\r\n");
+    exec_line("unless nope.txt say absent else say present");
+    out("[flowtest2] unless hello.bppg say absent else say present\r\n");
+    exec_line("unless hello.bppg say absent else say present");
 }
 
 static void cmd_bang(char* argv[], int argc){
@@ -2849,6 +2883,27 @@ static void cmd_theme(char* argv[], int argc){
  * Both replay through exec_line, so they compose with pipes/aliases/vars.
  * A depth guard stops pathological self-recursion. */
 static int g_flow_depth;
+
+/* Split "<then...> else <else...>" into two commands.  `else` must be a
+ * standalone token (space-delimited) so it cannot clash with a filename. */
+static void split_else(char* body, char* els){
+    char* p = body;
+    els[0] = 0;
+    while (*p){
+        if ((p == body || p[-1] == ' ') && is_pref("else", p) &&
+            (p[4] == 0 || p[4] == ' ')){
+            char* e = p + 4;
+            char* d = els;
+            *p = 0;                       /* terminate the then-part here */
+            while (p > body && p[-1] == ' ') *(--p) = 0;   /* trim trailing space */
+            while (*e == ' ') e++;
+            while (*e && d - els < LINE_MAX - 1) *d++ = *e++;
+            *d = 0;
+            return;
+        }
+        p++;
+    }
+}
 static void cmd_repeat(char* argv[], int argc){
     char body[LINE_MAX];
     int n = 0, i;
@@ -2864,16 +2919,78 @@ static void cmd_repeat(char* argv[], int argc){
 }
 
 static void cmd_ifexists(char* argv[], int argc){
-    char body[LINE_MAX];
+    char body[LINE_MAX], els[LINE_MAX];
     long fd;
-    if (argc < 3){ out("usage: ifexists <file> <command...>\r\n"); return; }
+    int exists;
+    if (argc < 3){ out("usage: ifexists <file> <command...> [else <command...>]\r\n"); return; }
     fd = sys_open(argv[1], O_RDONLY);
-    if (fd < 0) return;                    /* condition false: silent */
-    sys_close(fd);
+    exists = (fd >= 0);
+    if (exists) sys_close(fd);
     if (g_flow_depth >= 4){ out("ifexists: nesting too deep\r\n"); return; }
     join_args(body, 2, argv, argc, LINE_MAX);
+    split_else(body, els);
     g_flow_depth++;
-    exec_line(body);
+    if (exists) exec_line(body);
+    else if (els[0]) exec_line(els);
+    g_flow_depth--;
+}
+
+/* Inverse of ifexists: run the body only when the file is absent. */
+static void cmd_unless(char* argv[], int argc){
+    char body[LINE_MAX], els[LINE_MAX];
+    long fd;
+    int exists;
+    if (argc < 3){ out("usage: unless <file> <command...> [else <command...>]\r\n"); return; }
+    fd = sys_open(argv[1], O_RDONLY);
+    exists = (fd >= 0);
+    if (exists) sys_close(fd);
+    if (g_flow_depth >= 4){ out("unless: nesting too deep\r\n"); return; }
+    join_args(body, 2, argv, argc, LINE_MAX);
+    split_else(body, els);
+    g_flow_depth++;
+    if (!exists) exec_line(body);
+    else if (els[0]) exec_line(els);
+    g_flow_depth--;
+}
+
+/* `for VAR START END <command...>` -- numeric loop.  Use `#VAR#` inside the
+ * command body: the shell expands `$NAME` before tokenising, so a plain $VAR
+ * would be consumed before the loop sees it.  `#VAR#` is substituted here. */
+static void for_subst(char* dst, const char* src, const char* var, const char* val){
+    char tag[28]; int tl = 0, i = 0, k = 0, j;
+    tag[tl++] = '#';
+    for (j = 0; var[j] && tl < 25; j++) tag[tl++] = var[j];
+    tag[tl++] = '#'; tag[tl] = 0;
+    while (src[i] && k < LINE_MAX - 1){
+        if (is_pref(tag, src + i)){        /* src[i..] starts with #VAR# */
+            j = 0; while (val[j] && k < LINE_MAX - 1) dst[k++] = val[j++];
+            i += tl;
+        } else dst[k++] = src[i++];
+    }
+    dst[k] = 0;
+}
+static void cmd_for(char* argv[], int argc){
+    char body[LINE_MAX], work[LINE_MAX];
+    int v, start, end, i;
+    if (argc < 5){ out("usage: for VAR START END <command...> (use #VAR#)\r\n"); return; }
+    start = end = 0;
+    for (i = 0; argv[2][i] >= '0' && argv[2][i] <= '9'; i++)
+        start = start * 10 + (argv[2][i] - '0');
+    for (i = 0; argv[3][i] >= '0' && argv[3][i] <= '9'; i++)
+        end = end * 10 + (argv[3][i] - '0');
+    if (end < start || end - start > 100){ out("for: bad range (0..100 steps)\r\n"); return; }
+    if (g_flow_depth >= 4){ out("for: nesting too deep\r\n"); return; }
+    join_args(body, 4, argv, argc, LINE_MAX);
+    g_flow_depth++;
+    for (v = start; v <= end; v++){
+        char val[24]; int q = 0, x = v;
+        if (x == 0) val[q++] = '0';
+        while (x > 0){ val[q++] = (char)('0' + x % 10); x /= 10; }
+        val[q] = 0;
+        var_set_quiet(argv[1], val);
+        for_subst(work, body, argv[1], val);
+        exec_line(work);
+    }
     g_flow_depth--;
 }
 
