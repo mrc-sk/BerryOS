@@ -27,7 +27,7 @@ GIT = r"C:\Program Files\Git\cmd\git.exe"
 GITEE_HTTPS = "https://gitee.com/Berrywing/BerryOS.git"
 GITEE_SSH = "git@gitee.com:Berrywing/BerryOS.git"
 BARE = os.path.abspath(os.path.join(ROOT, "..", "BerryOS-mirror.git"))
-DEFAULT_BRANCH = "v1.0-local"       # local history has NO common ancestor with remote main
+DEFAULT_BRANCH = "main"             # 1.0 force-pushed to main; old 0.0.2 history kept as local tag gitee-main-old
 if not os.path.isfile(GIT):
     sys.exit("[sync] official git not found at " + GIT)
 

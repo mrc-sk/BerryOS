@@ -233,6 +233,6 @@
 ## Gitee 双仓同步（2026-12-16）
 
 - **远端**：`Berrywing/BerryOS`（公开，Gitee）。只读用 SSH DeployKey（`~/.ssh/id_ed25519`，pull/fetch only），写用 Gitee 私人令牌（32 位 hex，经 `GITEE_TOKEN` 环境变量注入，不入库、不硬编码）。
-- **历史分叉**：远端 main 是 0.0.2 早期版（94 文件，commit 19faac6），本地是从零 init 的 1.0 完整版（189 文件），两者无共同祖先。为避免覆盖正式历史，1.0 推到新分支 **`v1.0-local`**（commit cb80754），main 保持原样。后续可在 Gitee 上发 PR 合并。
+- **历史处理**：远端 main 原是 0.0.2 早期版（94 文件，commit 19faac6），与本地 1.0（189 文件）无共同祖先。按开发者决定，**旧 main 已清空，本地 1.0 强推覆盖 main**（现 main = 本地最新）。旧历史在本地留 tag `gitee-main-old`（19faac6）可回退；临时分支 v1.0-local 已删。
 - **三个 remote**：`gitee`（HTTPS 写）、`gitee-ro`（SSH 只读）、`mirror`（本地 bare `../BerryOS-mirror.git`）。
 - **工具**：`tools/sync_repos.py`（--setup / --commit "msg" / --branch <name>），用官方 Git for Windows，凭证只从 env 读，push URL 一次性注入 token。
