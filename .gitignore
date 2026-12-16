@@ -1,0 +1,9 @@
+build/
+*.o
+*.elf
+*.bin
+*.img
+src/kernel/user/user_elf.c
+mirrors/
+ppt/node_modules/
+archive/
