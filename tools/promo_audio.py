@@ -38,7 +38,17 @@ async def gen_tts():
         print("  tts:", sid, flush=True)
 
 def gen_bgm():
-    """Soft looping pad: 3 chords, sine + gentle harmonics, slow attack."""
+    """Use the developer-supplied track when present; otherwise fall back to
+    the synthesized pad.  Output is always OUT/bgm.wav for the muxer."""
+    import shutil, subprocess, imageio_ffmpeg
+    supplied = r"G:\Users\Administrator\Downloads\gr0za-promo-promo-music-648020.mp3"
+    wav = os.path.join(OUT, "bgm.wav")
+    if os.path.isfile(supplied):
+        ff = imageio_ffmpeg.get_ffmpeg_exe()
+        subprocess.run([ff, "-y", "-v", "error", "-i", supplied,
+                        "-ar", "48000", "-ac", "2", wav], check=True)
+        print("  bgm: supplied track ->", wav, flush=True)
+        return
     sr = 24000
     bpm = 72
     beat = 60.0 / bpm

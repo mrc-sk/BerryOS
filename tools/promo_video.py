@@ -68,14 +68,14 @@ def fit_contain(img, w, h):
 def render():
     # build timeline: intro hold, each scene = audio dur + tail, outro hold
     tl = []
-    t = 2.5  # black lead-in
+    t = 1.2  # short lead-in
     for sid, shot, title, sub, accent in SCENES:
         d = audio_dur(sid)
-        scenelen = d + 4.0       # 4s of pure screen time after the narration
+        scenelen = d + 0.8       # brief beat after the voice, then flip the page
         tl.append({"sid": sid, "shot": shot, "title": title, "sub": sub,
                    "accent": accent, "start": t, "dur": scenelen, "vo": d})
         t += scenelen
-    total = t + 3.0
+    total = t + 1.5
     print("[video] total %.1fs @ %dfps = %d frames" % (total, FPS, int(total*FPS)), flush=True)
 
     shots = {s["shot"]: load_shot(s["shot"]) for s in tl if s["shot"]}
@@ -110,7 +110,7 @@ def render():
                 sh = shots[cur["shot"]]
                 iw, ih = sh.size
                 basew = int(H * iw / ih)          # 900 for a 1280x1024 shot
-                z = 1.0 + 0.03*prog               # gentle Ken Burns
+                z = 1.0 + 0.02*prog               # gentle Ken Burns (PPT-like, steady)
                 nw, nh = int(basew*z), int(H*z)
                 b2 = sh.resize((nw, nh), Image.LANCZOS)
                 ox = int((nw-basew)*0.5*(0.5+0.5*prog)); oy = int((nh-H)*0.5)
@@ -152,8 +152,8 @@ def render():
                         font=fsmall, fill=(150,170,195))
             # fade in/out edges of scene
             fade = 1.0
-            if local < 0.35: fade = local/0.35
-            elif local > cur["dur"]-0.5: fade = max(0, (cur["dur"]-local)/0.5)
+            if local < 0.15: fade = local/0.15
+            elif local > cur["dur"]-0.25: fade = max(0, (cur["dur"]-local)/0.25)
             if fade < 1.0:
                 img = Image.blend(Image.new("RGB",(W,H),(6,9,15)), img, fade)
         else:
@@ -167,33 +167,36 @@ def render():
     return tl, total
 
 def mux(tl, total):
-    # concat narration into one wav with silence gaps per timeline, mix bgm
+    # 48 kHz stereo mix: narration (mono, duplicated to both channels) placed
+    # at each scene's start, plus the supplied stereo BGM bed underneath.
     import wave
-    sr = 24000
+    sr = 48000
     n = int(total*sr)
-    mix = np.zeros(n, dtype=np.float64)
+    mix = np.zeros((n, 2), dtype=np.float64)
     for s in tl:
         mp3 = os.path.join(AUD, s["sid"]+".mp3")
         raw = subprocess.run([FF, "-v", "error", "-i", mp3, "-f", "s16le",
-                              "-ac", "1", "-ar", str(sr), "-"],
+                              "-ac", "2", "-ar", str(sr), "-"],
                              capture_output=True).stdout
         a = np.frombuffer(raw, dtype=np.int16).astype(np.float64)/32768.0
+        a = a.reshape(-1, 2)
         st = int(s["start"]*sr)
         en = min(n, st+len(a))
-        mix[st:en] += a[:en-st]*1.0
-    # bgm wav
+        mix[st:en] += a[:en-st]
     bwav = os.path.join(AUD, "bgm.wav")
     with wave.open(bwav, "rb") as w:
         b = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float64)/32768.0
+        b = b.reshape(-1, w.getnchannels())
+        if b.shape[1] == 1: b = np.repeat(b, 2, axis=1)
     b = b[:n]
-    mix += b*0.22
+    mix += b*0.25
     mix = np.tanh(mix*1.1)
     pcm = (mix*0.9*32767).astype(np.int16).tobytes()
     wavpath = os.path.join(BUILD, "_promo_audio_mix.wav")
     with wave.open(wavpath, "wb") as w:
-        w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes(pcm)
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(sr); w.writeframes(pcm)
     subprocess.run([FF, "-y", "-i", os.path.join(BUILD, "_promo_video_only.mp4"),
-                    "-i", wavpath, "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
+                    "-i", wavpath, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
                     "-shortest", OUT],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     print("[video] mux ->", OUT, os.path.getsize(OUT), "bytes", flush=True)
